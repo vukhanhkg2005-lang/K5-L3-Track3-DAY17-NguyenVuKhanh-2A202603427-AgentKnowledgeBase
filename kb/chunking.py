@@ -60,19 +60,43 @@ def heading_chunks(page: dict, max_chars: int = 2000) -> list[dict]:
         if len(body) <= limit:
             out.append(_chunk(page, len(out), crumb, prefix + body))
             return
-        piece: list[str] = []
-        piece_len = 0
+        units: list[str] = []
         for para in re.split(r"\n\s*\n", body):
             para = para.strip()
             if not para:
                 continue
-            added = len(para) + (2 if piece else 0)
+            if len(para) <= limit:
+                units.append(para)
+                continue
+            cur: list[str] = []
+            cur_len = 0
+            for ln in para.splitlines():
+                while len(ln) > limit:
+                    if cur:
+                        units.append("\n".join(cur))
+                        cur, cur_len = [], 0
+                    units.append(ln[:limit])
+                    ln = ln[limit:]
+                add_ln = len(ln) + (1 if cur else 0)
+                if cur and cur_len + add_ln > limit:
+                    units.append("\n".join(cur))
+                    cur, cur_len = [ln], len(ln)
+                else:
+                    cur.append(ln)
+                    cur_len += add_ln
+            if cur:
+                units.append("\n".join(cur))
+
+        piece: list[str] = []
+        piece_len = 0
+        for unit in units:
+            added = len(unit) + (2 if piece else 0)
             if piece and piece_len + added > limit:
                 out.append(_chunk(page, len(out), crumb, prefix + "\n\n".join(piece)))
-                piece = [para]
-                piece_len = len(para)
+                piece = [unit]
+                piece_len = len(unit)
             else:
-                piece.append(para)
+                piece.append(unit)
                 piece_len += added
         if piece:
             out.append(_chunk(page, len(out), crumb, prefix + "\n\n".join(piece)))
