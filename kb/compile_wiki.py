@@ -86,8 +86,26 @@ def page_notes(page: dict) -> dict:
     """Summary, topics (filtered to TOPICS, default ['examples'] for example pages else
     ['getting-started']) and facts (list of str) for one page. Use the fast tier.
     Send the page as 'Title / slug / section / markdown (first ~6000 chars)' plus the topic list."""
-    # Part 4 — TODO: prompt the fast model with NOTES_SYSTEM, parse JSON, validate topics
-    raise NotImplementedError("TODO(Part 4): prompt the fast model with NOTES_SYSTEM, parse JSON, validate topics")
+    topic_list = "\n".join(f"- {k}: {v}" for k, v in TOPICS.items())
+    prompt = (
+        f"Title: {page['title']}\n"
+        f"Slug: {page['slug']}\n"
+        f"Section: {page.get('section', '')}\n\n"
+        f"Allowed topic ids:\n{topic_list}\n\n"
+        f"Page markdown:\n{page['markdown'][:6000]}"
+    )
+    raw = llm.chat(prompt, system=NOTES_SYSTEM, tier="fast", max_tokens=800)
+    data = llm.parse_json(raw, default={})
+    if not isinstance(data, dict):
+        data = {}
+    summary = str(data.get("summary", "") or "").strip() or page["title"]
+    raw_topics = data.get("topics") if isinstance(data.get("topics"), list) else []
+    topics = list(dict.fromkeys(t for t in raw_topics if isinstance(t, str) and t in TOPICS))
+    if not topics:
+        topics = ["examples"] if page.get("section") == "examples" else ["getting-started"]
+    raw_facts = data.get("facts") if isinstance(data.get("facts"), list) else []
+    facts = [str(f).strip() for f in raw_facts if str(f).strip()]
+    return {"summary": summary, "topics": topics, "facts": facts}
 
 
 def enrich(pages: list[dict]) -> dict[str, dict]:
@@ -115,8 +133,23 @@ def find_near_duplicates(pages: list[dict], threshold: float = 0.5) -> dict[str,
     (so timeline-js-* wins over timeline-react-*). Compare only pages from different sections
     to keep it fast. Never map a canonical page to something else.
     """
-    # Part 4 — TODO: pairwise Jaccard on shingles across sections
-    raise NotImplementedError("TODO(Part 4): pairwise Jaccard on shingles across sections")
+    ordered = sorted(pages, key=lambda p: p["slug"])
+    sh = {p["slug"]: shingles(p["markdown"]) for p in ordered}
+    dup: dict[str, str] = {}
+    for i, a in enumerate(ordered):
+        sa_slug = a["slug"]
+        if sa_slug in dup or not sh[sa_slug]:
+            continue
+        sa = sh[sa_slug]
+        for b in ordered[i + 1:]:
+            sb_slug = b["slug"]
+            if sb_slug in dup or a.get("section") == b.get("section") or not sh[sb_slug]:
+                continue
+            sb = sh[sb_slug]
+            inter = len(sa & sb)
+            if inter and inter / len(sa | sb) >= threshold:
+                dup[sb_slug] = sa_slug
+    return dup
 
 
 # ------------------------------------------------------------------ 3. compile
@@ -127,8 +160,22 @@ def compile_topic(topic: str, member_facts: list[tuple[str, str]], related_facts
     member_facts / related_facts: [(slug, fact)]. Related facts come from pages NOT tagged with this
     topic; they are what lets the compiler notice cross-page conflicts. duplicates: [(dup, canonical)].
     """
-    # Part 4 — TODO: format the facts by source, call the strong model
-    raise NotImplementedError("TODO(Part 4): format the facts by source, call the strong model")
+    mem_lines = "\n".join(f"- [{s}] {f}" for s, f in member_facts) or "(none)"
+    rel_lines = "\n".join(f"- [{s}] {f}" for s, f in related_facts) or "(none)"
+    dup_lines = "\n".join(f"- {d} (near-duplicate of {c})" for d, c in duplicates) or "(none)"
+    prompt = (
+        f"Topic id: {topic}\n"
+        f"Topic description: {TOPICS.get(topic, topic)}\n\n"
+        f"Member page facts:\n{mem_lines}\n\n"
+        f"Related facts from other pages:\n{rel_lines}\n\n"
+        f"Near-duplicate pages:\n{dup_lines}\n\n"
+        "Important: Do NOT reconcile, merge, or smooth over contradictory claims from different [slug] "
+        "pages into one sentence. If two different source slugs disagree (for example, one says a feature "
+        "is built-in or has no external dependencies while another says it uses/requires an external library "
+        "or plugin, or two pages state incompatible rules), keep both claims distinct with their source "
+        "slugs and list the disagreement as a '- CONFLICT: ...' bullet under '## Conflicts and caveats'."
+    )
+    return llm.chat(prompt, system=COMPILE_SYSTEM, tier="strong", max_tokens=1600).strip()
 
 
 def build(limit: int | None = None) -> dict:
