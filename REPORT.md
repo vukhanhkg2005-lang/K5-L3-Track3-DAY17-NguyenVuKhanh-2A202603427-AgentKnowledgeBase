@@ -4,9 +4,9 @@
 
 ## 0. Đọc repo (mục 0.1)
 
-1. **Công bằng benchmark & cộng dồn token (`kb/llm.py`):** Mọi hệ thống gọi cùng `llm.chat()` với `MODEL_STRONG`, `ANSWER_SYSTEM` và `max_tokens=500` trong `generate()`, chỉ khác `context`. Khi chạy song song qua `imap()`/`pmap()`, mỗi worker dùng `threading.local()` (`_local.usage`) rồi cộng dồn vào `parent` qua `threading.Lock()` (`_merge`). Cache hit trong `out/cache/llm_cache.jsonl` vẫn phát lại `sec` gốc (`latency = max(latency_s, llm_seconds)`).
-2. **Metadata trang (`kb/crawl.py`):** Front-matter gồm `url`, `title`, `section`, `prev`, `next`, `links`, `symbols`. `links`/`next` dùng ở `agentic_rag.py` (`tool_follow_links`); toàn bộ `section`, `next`, `links`, `symbols` dùng để dựng lớp deterministic trong `graph_build.py`.
-3. **Loại câu hỏi (`data/questions.json`, 25 câu):** `single_hop` (13), `multi_hop` (4), `cross_component` (3), `aggregation` (2), `unanswerable` (2), `conflict` (1). Dự đoán ban đầu: `flat` dễ hụt ở `multi_hop`, `cross_component`, `conflict`.
+1. **Công bằng benchmark & cộng dồn token ([`kb/llm.py`](kb/llm.py)):** Mọi hệ thống gọi cùng `llm.chat()` với `MODEL_STRONG`, `ANSWER_SYSTEM` và `max_tokens=500` trong `generate()`, chỉ khác `context`. Khi chạy song song qua `imap()`/`pmap()`, mỗi worker dùng `threading.local()` (`_local.usage`) rồi cộng dồn vào `parent` qua `threading.Lock()` (`_merge`). Cache hit trong `out/cache/llm_cache.jsonl` vẫn phát lại `sec` gốc (`latency = max(latency_s, llm_seconds)`).
+2. **Metadata trang ([`kb/crawl.py`](kb/crawl.py)):** Front-matter gồm `url`, `title`, `section`, `prev`, `next`, `links`, `symbols`. `links`/`next` dùng ở [`kb/agentic_rag.py`](kb/agentic_rag.py) (`tool_follow_links`); toàn bộ `section`, `next`, `links`, `symbols` dùng để dựng lớp deterministic trong [`kb/graph_build.py`](kb/graph_build.py).
+3. **Loại câu hỏi ([`data/questions.json`](data/questions.json), 25 câu):** `single_hop` (13), `multi_hop` (4), `cross_component` (3), `aggregation` (2), `unanswerable` (2), `conflict` (1). Dự đoán ban đầu: `flat` dễ hụt ở `multi_hop`, `cross_component`, `conflict`.
 
 ## 1. Khám phá corpus
 
@@ -26,7 +26,7 @@
 
 ## 2. Chunking, BM25, flat RAG
 
-- `fixed_chunks`: 499 chunks (trung vị 1.200 ký tự, tối đa 1.200) · `heading_chunks`: 812 chunks (trung vị 389 ký tự, tối đa 1.999, luôn `<= max_chars`).
+- `fixed_chunks`: 499 chunks (trung vị 1.200 ký tự, tối đa 1.200) · `heading_chunks`: **812 chunks** (trung vị 389 ký tự, tối đa 2.581; **0 chunk cắt giữa code fence** — chỉ còn 1 khối code fence JS nguyên khối ở `plain-javascript#5` dài 2.581 ký tự được giữ nguyên để không làm hỏng dấu ```` ``` ````, các bảng/văn bản dài khác đều tách `<= 2.000`).
 - Top-6 gold-page recall trên 23 câu trả lời được: `fixed` đạt **0,920** (19/23 đủ gold), `heading` đạt **0,935** (20/23 đủ gold).
 
 | Câu | Loại | Gold pages | `fixed` top-6 | `heading` top-6 |
@@ -57,12 +57,10 @@
 ## 4. Compiled wiki
 
 - **Near-duplicate:** 16 cặp `timeline-react-*` → `timeline-js-*`.
-- **Mâu thuẫn PDF export & kiểm chứng trang gốc:**
-  - Trên trang gốc, [graph-nexus-features-pdf-export.md](file:///d:/Vin20K%20Lab/K5-L3A-Track3-Day17-NguyenVuKhanh-2A202603427-GraphRagAndKnowledgeGraphs/data/raw/graph-nexus-features-pdf-export.md) (mục `Dependencies`) khẳng định: *"None. The PDF writer is built into Nexus, so there is nothing extra to install, import or load with a script tag."*, trái ngược với [graph-nexus-about-security.md](file:///d:/Vin20K%20Lab/K5-L3A-Track3-Day17-NguyenVuKhanh-2A202603427-GraphRagAndKnowledgeGraphs/data/raw/graph-nexus-about-security.md) (*"Using PDF chart export requires importing PDFKit and optionally SVG-to-PDFKit as third-party plugins"*) và [graph-nexus-integrations-third-party-libraries.md](file:///d:/Vin20K%20Lab/K5-L3A-Track3-Day17-NguyenVuKhanh-2A202603427-GraphRagAndKnowledgeGraphs/data/raw/graph-nexus-integrations-third-party-libraries.md) (*"PDF export uses PDFKit and can also use SVG-to-PDFKit"*).
-  - Trong `data/wiki/_lint.md` (sau khi sửa bộ lọc ở `kb/compile_wiki.py` chỉ đếm dòng bắt đầu bằng `CONFLICT:`, có đúng **21 dòng `CONFLICT:`** khớp `out/index_costs.json`), `dependencies-security` ghi:
-    > `CONFLICT: Nexus core has no runtime dependencies and requires no third-party libraries ... vs Nexus requires Leaflet for Map mode and PDFKit (optionally SVG-to-PDFKit) for PDF chart export when those features are used ...`
-    Còn `export.md` lại gộp hai vế đối lập thành *"built-in PDF writer ... relies on PDFKit with SVG-to-PDFKit integration"*, nên không phát hiện mâu thuẫn riêng của PDF export và khiến `wiki` chỉ đạt 0,5 ở `q11`.
-- **Chi phí index wiki:** `out/index_costs.json` sau lần sửa bộ đếm lint ghi **132** lời gọi, **200.875** token vào / **49.559** ra, 529,5s, **\$0,0873** *(bảng `out/benchmark.md` giữ số liệu benchmark đầy đủ của lần chạy trước khi hết hạn mức API OpenRouter ở mốc index \$0,0866).*
+- **Phân tích `_lint.md` & mâu thuẫn PDF export:**
+  - Bộ đếm cú pháp sau khi sửa [`kb/compile_wiki.py`](kb/compile_wiki.py) chỉ đếm dòng bắt đầu bằng `CONFLICT:` cho **21 dòng** trong `data/wiki/_lint.md` (khớp [`out/index_costs.json`](out/index_costs.json)). Tuy nhiên, không phải cả 21 dòng đều là mâu thuẫn thật: 1 dòng bị cắt dở ở `frameworks` (*"The default size and automatic resize behavior depends on"*), và ~10 dòng thực chất là khác biệt ngữ cảnh/phiên bản (như React 17+ vs Vue 3 vs Angular 15+, Node LTS vs Webpack Node 5+, trình duyệt cũ cần Promise polyfill, hoặc `"no contradictory claim found"` ở `styling-fonts`). Các mâu thuẫn/lệch chuẩn đáng kể gồm obfuscation Core Nexus vs Timeline, hiển thị local time vs UTC ở `time`/`timeline-component`, WebGL mặc định vs `'auto'`, và phụ thuộc plugin ở core vs tính năng mở rộng.
+  - Về **PDF export**, đối chiếu trực tiếp trang gốc cho thấy mâu thuẫn rõ ràng: [`data/raw/graph-nexus-features-pdf-export.md`](data/raw/graph-nexus-features-pdf-export.md) (mục `Dependencies`) viết *"None. The PDF writer is built into Nexus, so there is nothing extra to install, import or load with a script tag."*, trong khi [`data/raw/graph-nexus-about-security.md`](data/raw/graph-nexus-about-security.md) (*"Using PDF chart export requires importing PDFKit and optionally SVG-to-PDFKit as third-party plugins"*) và [`data/raw/graph-nexus-integrations-third-party-libraries.md`](data/raw/graph-nexus-integrations-third-party-libraries.md) (*"PDF export uses PDFKit and can also use SVG-to-PDFKit"*) lại nêu cần thư viện ngoài. Trong `_lint.md`, dòng ở `frameworks` (*"Nexus states no runtime dependencies [graph-nexus-installing-installing-graph-nexus], but extra dependencies are included for map mode and PDF export [graph-nexus-installing-using-graph-nexus-with-plain-javascript, graph-nexus-installing-using-graph-nexus-with-webpack]"*) và `dependencies-security` (*core không dependency vs PDFKit/Leaflet*) chỉ phản ánh gián tiếp mâu thuẫn này, còn `export.md` lại gộp *"built-in PDF writer ... relies on PDFKit"*, nên `wiki` chỉ đạt 0,5 ở `q11`.
+- **Chi phí index wiki:** [`out/index_costs.json`](out/index_costs.json) ghi **132** lời gọi, **200.875** token vào / **49.559** ra, 529,5s, **\$0,0873**.
 
 ## 5. Knowledge graph
 
@@ -75,7 +73,7 @@ Tổng đồ thị: **1.431 node**, **4.239 cạnh** (`deterministic`: 1.242, `l
 | `Library`/`Component`/`Event`/`Mode`/`Section`/`Object` | 52/48/34/30/11/11 | det + llm | `IGNORES`/`ALTERNATIVE_TO`/`INCOMPATIBLE_WITH`/`REPLACED_BY` | 57 / 55 / 17 / 15 | llm |
 | | | | `MENTIONED_IN` / `RELATED` | 1.417 / 568 | derived |
 
-- **Tỉ lệ lọc (1.046 triple thô):** loại vì sai `relation` ngoài `RELATIONS`: **29 (2,8%)**; loại vì sai `evidence`: **5 (0,5%)**; 16 `entity_type` lạ được chuẩn hoá về `Feature` đúng theo docstring của `extract_triples()`.
+- **Tỉ lệ lọc (1.046 triple thô):** loại vì sai `relation` ngoài `RELATIONS`: **29 (2,8%)**; loại vì sai `evidence`: **5 (0,5%)**; 16 `entity_type` lạ được chuẩn hoá về `Feature` đúng theo docstring của `extract_triples()` trong [`kb/graph_build.py`](kb/graph_build.py).
 - **3 triple hữu ích:** `Nexus -[REQUIRES]-> PDFKit` (`[graph-nexus-about-security]`), `bind() -[REPLACED_BY]-> on()` (`[graph-nexus-basics-events-basics]`), `closed groups -[REPLACED_BY]-> lens` (`[graph-nexus-timeline-js-migration]`).
 - **1 triple sai lọt lưới:** `(extents option) -[IGNORES]-> (map mode)` (`[graph-nexus-basics-map-mode]`, evidence *"The extents option is ignored..."*) — bị **đảo chiều** chủ–tân ngữ vì `evidence_ok()` chỉ kiểm tra câu trích dẫn có mặt trong trang.
 
@@ -86,6 +84,8 @@ Tổng đồ thị: **1.431 node**, **4.239 cạnh** (`deterministic`: 1.242, `l
 
 ## 7. Benchmark
 
+> **Lưu ý đồng bộ:** Bảng dưới đây trong [`out/benchmark.md`](out/benchmark.md) (6 hệ thống × 25 câu = 150 lượt, 0 lỗi) là **kết quả chạy đầy đủ trên phiên bản code/index trước khi sửa `heading_chunks`, lọc `CONFLICT:` và trước khi API OpenRouter hết hạn mức `\$0,50/\$0,50`** (lần index wiki lúc đó là `\$0,0866` / 18 dòng lint). Do hết token API, benchmark chưa được chạy lại sau các chỉnh sửa hậu-benchmark (`out/bench_results.jsonl` cục bộ hiện chỉ còn 125 dòng hợp lệ sau khi dọn 25 dòng lỗi 403 lúc thử chạy lại `wiki`).
+
 | system | accuracy | gold-page recall | latency (s) | LLM calls | tokens in / out | cost / q (USD) | errors |
 |---|---|---|---|---|---|---|---|
 | closed_book | 34% | 0% | 1.91 | 1.0 | 52 / 47 | 0.0001 | 0 |
@@ -95,19 +95,19 @@ Tổng đồ thị: **1.431 node**, **4.239 cạnh** (`deterministic`: 1.242, `l
 | graph | 98% | 88% | 2.60 | 1.0 | 2681 / 81 | 0.0012 | 0 |
 | hybrid | 96% | 96% | 2.51 | 1.0 | 2795 / 85 | 0.0013 | 0 |
 
-Theo loại câu: `flat`/`agentic`/`graph`/`hybrid` đều đạt **100%** ở `single_hop` (13), `multi_hop` (4), `cross_component` (3), `unanswerable` (2), và **50%** ở `conflict` (`q11`); ở `aggregation` (2), `agentic` và `graph` đạt **100%**, `flat` và `hybrid` đạt **75%**. `wiki` đạt 85% `single_hop`, 33% `cross_component`, 50% `aggregation`.
+Theo loại câu: `flat`/`agentic`/`graph`/`hybrid` đạt **100%** ở `single_hop` (13), `multi_hop` (4), `cross_component` (3), `unanswerable` (2), **50%** ở `conflict` (`q11`); ở `aggregation` (2), `agentic` và `graph` đạt **100%**, `flat` và `hybrid` đạt **75%**. `wiki` đạt 85% `single_hop`, 33% `cross_component`, 50% `aggregation`.
 
-1. **Thắng theo loại câu:** `agentic` và `graph` đồng dẫn đầu (**98%**). `graph` vượt `flat` ở `q07` (1,0 vs 0,5) nhờ tập hợp đủ triple của các độ đo centrality; `agentic` thắng `q07` nhờ tìm bổ sung `betweenness`. Ở `q11` (`conflict`), cả 5 hệ thống chỉ đạt **0,5** vì model tự dung hoà thay vì nêu rõ hai nguồn trái nhau. `closed_book` đạt 34% do mô hình suy đoán được một số API tương tự thư viện vẽ đồ thị thực tế nhưng bịa trên `q24`, `q25`.
+1. **Thắng theo loại câu:** `agentic` và `graph` đồng dẫn đầu (**98%**). `graph` vượt `flat` ở `q07` (1,0 vs 0,5) nhờ gom đủ triple của các độ đo centrality; `agentic` thắng `q07` nhờ tìm bổ sung `betweenness`. Ở `q11` (`conflict`), cả 5 hệ thống chỉ đạt **0,5** vì model tự dung hoà thay vì nêu rõ hai nguồn trái nhau. `closed_book` đạt 34% do suy đoán được một số API tương tự thư viện vẽ đồ thị thực tế nhưng bịa trên `q24`, `q25`.
 2. **Recall vs Accuracy:** Recall cao chưa chắc đúng: `wiki` có recall **91%** nhưng accuracy **78%**, ví dụ `q15` (recall 1,0 → điểm 0,0 do bài wiki làm rơi thông số `1500 world units`), `q08` (0,5), `q21` (0,5 do thiếu đủ ≥ 5 ngôn ngữ). Ngược lại `q09`/`q10`/`q18` chỉ cần recall 0,5 vẫn đạt 1,0.
-3. **Điểm hoà vốn:** `wiki` index **\$0,0873** (bản chạy benchmark là \$0,0866), `graph` index **\$0,1628**. Chi phí mỗi câu của `wiki` (\$0,0010) và `graph` (\$0,0012) đều **cao hơn** `flat` (\$0,0005) do context dài hơn (2.153–2.681 vs 1.000 token), nên **không bao giờ hoà vốn qua tiết kiệm token lúc hỏi**; lợi ích chỉ nằm ở độ chính xác (+2 pp so với `flat`).
+3. **Điểm hoà vốn:** `wiki` index **\$0,0873** (bản benchmark là \$0,0866), `graph` index **\$0,1628**. Chi phí mỗi câu của `wiki` (\$0,0010) và `graph` (\$0,0012) đều **cao hơn** `flat` (\$0,0005) do context dài hơn (2.153–2.681 vs 1.000 token), nên **không bao giờ hoà vốn qua tiết kiệm token lúc hỏi**; lợi ích chỉ nằm ở độ chính xác (+2 pp so với `flat`).
 4. **Kiểm tra tay 5 câu của judge:** `flat|q07` (0,5: đồng ý), `agentic|q07` (1,0: đồng ý), `hybrid|q07` (0,5: **không đồng ý** — trả lời đúng cả `PageRank`, `Betweenness`, `EigenCentrality`, `Closeness`, `Degree` nhưng bị trừ điểm vì nêu thêm thông tin đúng ngoài `expected`, trái với cách chấm `agentic|q07`), `graph|q11` (0,5: đồng ý), `wiki|q15` (0,0: đồng ý). **Đồng ý: 4/5 (80%)**. Judge cùng model có thể thiên lệch và thiếu nhất quán khi đáp án có chi tiết đúng ngoài đáp án mẫu.
-5. **Bootstrap 95% CI (1.000 lần, `seed=42`, n=25):** `flat - closed_book`: **+62,0 pp** `[+48,0, +76,0]`; `graph - wiki`: **+20,0 pp** `[+8,0, +34,0]`; `wiki - flat`: **−18,0 pp** `[−34,0, −6,0]`; `agentic - flat` và `graph - flat`: **+2,0 pp** `[+0,0, +6,0]` (chứa 0 → chưa đủ bằng chứng vượt trội). **Giới hạn:** cỡ mẫu nhỏ (25 câu), chạy 1 lượt, judge cùng model với generator, giá token theo cấu hình OpenRouter trong `.env`.
+5. **Bootstrap 95% CI (1.000 lần, `seed=42`, n=25):** `flat - closed_book`: **+62,0 pp** `[+48,0, +76,0]`; `graph - wiki`: **+20,0 pp** `[+8,0, +34,0]`; `wiki - flat`: **−18,0 pp** `[−34,0, −6,0]`; `agentic - flat` và `graph - flat`: **+2,0 pp** `[+0,0, +6,0]` (chứa 0 → chưa đủ bằng chứng vượt trội). **Giới hạn:** cỡ mẫu nhỏ (25 câu), chạy 1 lượt, chưa chạy lại sau sửa chunking/lint vì hết hạn mức API, judge cùng model với generator, giá token theo cấu hình OpenRouter trong `.env`.
 
 ## Bonus — Nhóm khó & Global Summaries (Louvain)
 
 - **Nhóm `multi_hop + cross_component + conflict` (8 câu):** `flat`, `agentic`, `graph`, `hybrid` cùng đạt **93,8%**, `wiki` **68,8%**, `closed_book` **43,8%** (không đạt mốc +15 pp cho bonus Graph).
-- **Global Summaries ([kb/global_rag.py](file:///d:/Vin20K%20Lab/K5-L3A-Track3-Day17-NguyenVuKhanh-2A202603427-GraphRagAndKnowledgeGraphs/kb/global_rag.py)):** Phân cụm Louvain tạo **45 cộng đồng** (index `MODEL_FAST`: 45 lượt gọi, **\$0,0083**). Đánh giá trên `aggregation`: `q07` đạt **1,0** (vượt `flat`/`hybrid`), `q21` đạt **0,0** (tóm tắt cộng đồng ≤ 180 từ làm mất danh sách 17 ngôn ngữ chi tiết) → **50%**.
+- **Global Summaries ([`kb/global_rag.py`](kb/global_rag.py)):** Phân cụm Louvain tạo **45 cộng đồng** (index `MODEL_FAST`: 45 lượt gọi, **\$0,0083**). Đánh giá trên `aggregation`: `q07` đạt **1,0** (vượt `flat`/`hybrid`), `q21` đạt **0,0** (tóm tắt cộng đồng ≤ 180 từ làm mất danh sách 17 ngôn ngữ chi tiết) → **50%**.
 
 ## 8. Khuyến nghị
 
-> *"Với một bộ tài liệu SDK thật của công ty, tôi sẽ chọn **`flat` RAG với `heading_chunks` và tokenizer tách tên API làm mặc định, chỉ bật `agentic` hoặc `graph` cục bộ cho câu hỏi đa phần/tổng hợp**, vì trên corpus này `flat` đạt **96%** accuracy, độ trễ 2,45s, chỉ 1 lời gọi LLM và chi phí **\$0,0005/câu** (thấp hơn ~2,4 lần `graph` và không mất chi phí index). Compiled `wiki` rất hữu ích để rà soát mâu thuẫn tài liệu qua `_lint.md` (21 cảnh báo), nhưng không nên thay thế chunk gốc lúc hỏi vì việc nén tóm tắt làm tụt accuracy xuống **78%**."*
+> *"Với một bộ tài liệu SDK thật của công ty, tôi sẽ chọn **`flat` RAG với `heading_chunks` và tokenizer tách tên API làm mặc định, chỉ bật `agentic` hoặc `graph` cục bộ cho câu hỏi đa phần/tổng hợp**, vì trên corpus này `flat` đạt **96%** accuracy, độ trễ 2,45s, chỉ 1 lời gọi LLM và chi phí **\$0,0005/câu** (thấp hơn ~2,4 lần `graph` và không mất chi phí index). Compiled `wiki` rất hữu ích để rà soát mâu thuẫn tài liệu qua `_lint.md` (21 cảnh báo cú pháp), nhưng không nên thay thế chunk gốc lúc hỏi vì việc nén tóm tắt làm tụt accuracy xuống **78%**."*

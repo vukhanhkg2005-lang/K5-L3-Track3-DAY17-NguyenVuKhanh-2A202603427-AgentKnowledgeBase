@@ -60,17 +60,39 @@ def heading_chunks(page: dict, max_chars: int = 2000) -> list[dict]:
         if len(body) <= limit:
             out.append(_chunk(page, len(out), crumb, prefix + body))
             return
+        # Split body into atomic blocks on blank lines ONLY outside ``` code fences,
+        # so a code fence is never split across chunks even if it contains blank lines or > limit.
+        blocks: list[tuple[bool, list[str]]] = []
+        cur_lines: list[str] = []
+        blk_in_code = False
+        has_code = False
+        for ln in body.splitlines():
+            if _FENCE.match(ln):
+                blk_in_code = not blk_in_code
+                has_code = True
+                cur_lines.append(ln)
+            elif not blk_in_code and not ln.strip():
+                if cur_lines:
+                    blocks.append((has_code, cur_lines))
+                    cur_lines = []
+                    has_code = False
+            else:
+                cur_lines.append(ln)
+        if cur_lines:
+            blocks.append((has_code, cur_lines))
+
         units: list[str] = []
-        for para in re.split(r"\n\s*\n", body):
-            para = para.strip()
+        for is_code_blk, blk_lines in blocks:
+            para = "\n".join(blk_lines).strip()
             if not para:
                 continue
-            if len(para) <= limit:
+            if is_code_blk or len(para) <= limit:
                 units.append(para)
                 continue
+            # Oversized non-code block (e.g. a large markdown table): split on line boundaries.
             cur: list[str] = []
             cur_len = 0
-            for ln in para.splitlines():
+            for ln in blk_lines:
                 while len(ln) > limit:
                     if cur:
                         units.append("\n".join(cur))
