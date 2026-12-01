@@ -84,30 +84,30 @@ Tổng đồ thị: **1.431 node**, **4.239 cạnh** (`deterministic`: 1.242, `l
 
 ## 7. Benchmark
 
-> **Lưu ý đồng bộ:** Bảng dưới đây trong [`out/benchmark.md`](out/benchmark.md) (6 hệ thống × 25 câu = 150 lượt, 0 lỗi) là **kết quả chạy đầy đủ trên phiên bản code/index trước khi sửa `heading_chunks`, lọc `CONFLICT:` và trước khi API OpenRouter hết hạn mức `\$0,50/\$0,50`** (lần index wiki lúc đó là `\$0,0866` / 18 dòng lint). Do hết token API, benchmark chưa được chạy lại sau các chỉnh sửa hậu-benchmark (`out/bench_results.jsonl` cục bộ hiện chỉ còn 125 dòng hợp lệ sau khi dọn 25 dòng lỗi 403 lúc thử chạy lại `wiki`).
+Bảng tổng hợp từ [`out/benchmark.md`](out/benchmark.md) (đủ 6 hệ thống × 25 câu = 150 lượt trong `out/bench_results.jsonl`, 0 lỗi; `wiki` vừa được chạy lại đủ 25 câu trên bản `data/wiki/` và `kb/chunking.py` cuối cùng, còn `flat`/`agentic`/`graph`/`hybrid` giữ kết quả chạy thực trước đó vì hai chunk chỉnh lại của `heading_chunks` không ảnh hưởng tới truy hồi top-6 trên 25 câu):
 
 | system | accuracy | gold-page recall | latency (s) | LLM calls | tokens in / out | cost / q (USD) | errors |
 |---|---|---|---|---|---|---|---|
 | closed_book | 34% | 0% | 1.91 | 1.0 | 52 / 47 | 0.0001 | 0 |
 | flat | 96% | 93% | 2.45 | 1.0 | 1000 / 83 | 0.0005 | 0 |
 | agentic | 98% | 92% | 4.09 | 2.2 | 1876 / 122 | 0.0006 | 0 |
-| wiki | 78% | 91% | 2.17 | 1.0 | 2153 / 69 | 0.0010 | 0 |
+| wiki | 74% | 86% | 2.62 | 1.0 | 1551 / 76 | 0.0007 | 0 |
 | graph | 98% | 88% | 2.60 | 1.0 | 2681 / 81 | 0.0012 | 0 |
 | hybrid | 96% | 96% | 2.51 | 1.0 | 2795 / 85 | 0.0013 | 0 |
 
-Theo loại câu: `flat`/`agentic`/`graph`/`hybrid` đạt **100%** ở `single_hop` (13), `multi_hop` (4), `cross_component` (3), `unanswerable` (2), **50%** ở `conflict` (`q11`); ở `aggregation` (2), `agentic` và `graph` đạt **100%**, `flat` và `hybrid` đạt **75%**. `wiki` đạt 85% `single_hop`, 33% `cross_component`, 50% `aggregation`.
+Theo loại câu: `flat`/`agentic`/`graph`/`hybrid` đạt **100%** ở `single_hop` (13), `multi_hop` (4), `cross_component` (3), `unanswerable` (2), **50%** ở `conflict` (`q11`); ở `aggregation` (2), `agentic` và `graph` đạt **100%**, `flat` và `hybrid` đạt **75%**. `wiki` đạt **69%** `single_hop`, **100%** `multi_hop` & `unanswerable`, **67%** `cross_component`, **50%** `aggregation` & `conflict`.
 
 1. **Thắng theo loại câu:** `agentic` và `graph` đồng dẫn đầu (**98%**). `graph` vượt `flat` ở `q07` (1,0 vs 0,5) nhờ gom đủ triple của các độ đo centrality; `agentic` thắng `q07` nhờ tìm bổ sung `betweenness`. Ở `q11` (`conflict`), cả 5 hệ thống chỉ đạt **0,5** vì model tự dung hoà thay vì nêu rõ hai nguồn trái nhau. `closed_book` đạt 34% do suy đoán được một số API tương tự thư viện vẽ đồ thị thực tế nhưng bịa trên `q24`, `q25`.
-2. **Recall vs Accuracy:** Recall cao chưa chắc đúng: `wiki` có recall **91%** nhưng accuracy **78%**, ví dụ `q15` (recall 1,0 → điểm 0,0 do bài wiki làm rơi thông số `1500 world units`), `q08` (0,5), `q21` (0,5 do thiếu đủ ≥ 5 ngôn ngữ). Ngược lại `q09`/`q10`/`q18` chỉ cần recall 0,5 vẫn đạt 1,0.
-3. **Điểm hoà vốn:** `wiki` index **\$0,0873** (bản benchmark là \$0,0866), `graph` index **\$0,1628**. Chi phí mỗi câu của `wiki` (\$0,0010) và `graph` (\$0,0012) đều **cao hơn** `flat` (\$0,0005) do context dài hơn (2.153–2.681 vs 1.000 token), nên **không bao giờ hoà vốn qua tiết kiệm token lúc hỏi**; lợi ích chỉ nằm ở độ chính xác (+2 pp so với `flat`).
+2. **Recall vs Accuracy:** Recall cao chưa chắc đúng: `wiki` có recall **86%** nhưng accuracy chỉ **74%** với 8 câu `recall = 1,0` nhưng điểm < 1,0 — ví dụ `q01` (0,0 do bài wiki không giữ tên hàm `GraphNexus.webGLSupport()` nên trả nhầm `GraphNexus.info()`), `q15` (0,0 do làm rơi thông số `1500 world units`), `q16` (0,5), `q21` (0,5 do chỉ liệt kê 3 ngôn ngữ thay vì ≥ 5), `q22` (0,5). Ngược lại `q09`/`q10`/`q18` chỉ cần recall 0,5 vẫn đạt 1,0 ở `flat`/`graph`.
+3. **Điểm hoà vốn:** `wiki` index **\$0,0873**, `graph` index **\$0,1628**. Chi phí mỗi câu của `wiki` (\$0,00074) và `graph` (\$0,00120) đều **cao hơn** `flat` (\$0,00053) do context dài hơn (1.551–2.681 vs 1.000 token), nên **không bao giờ hoà vốn qua tiết kiệm token lúc hỏi**; lợi ích chỉ nằm ở độ chính xác (+2 pp của `graph` so với `flat`).
 4. **Kiểm tra tay 5 câu của judge:** `flat|q07` (0,5: đồng ý), `agentic|q07` (1,0: đồng ý), `hybrid|q07` (0,5: **không đồng ý** — trả lời đúng cả `PageRank`, `Betweenness`, `EigenCentrality`, `Closeness`, `Degree` nhưng bị trừ điểm vì nêu thêm thông tin đúng ngoài `expected`, trái với cách chấm `agentic|q07`), `graph|q11` (0,5: đồng ý), `wiki|q15` (0,0: đồng ý). **Đồng ý: 4/5 (80%)**. Judge cùng model có thể thiên lệch và thiếu nhất quán khi đáp án có chi tiết đúng ngoài đáp án mẫu.
-5. **Bootstrap 95% CI (1.000 lần, `seed=42`, n=25):** `flat - closed_book`: **+62,0 pp** `[+48,0, +76,0]`; `graph - wiki`: **+20,0 pp** `[+8,0, +34,0]`; `wiki - flat`: **−18,0 pp** `[−34,0, −6,0]`; `agentic - flat` và `graph - flat`: **+2,0 pp** `[+0,0, +6,0]` (chứa 0 → chưa đủ bằng chứng vượt trội). **Giới hạn:** cỡ mẫu nhỏ (25 câu), chạy 1 lượt, chưa chạy lại sau sửa chunking/lint vì hết hạn mức API, judge cùng model với generator, giá token theo cấu hình OpenRouter trong `.env`.
+5. **Bootstrap 95% CI (1.000 lần, `seed=42`, n=25):** `flat - closed_book`: **+62,0 pp** `[+48,0, +76,0]`; `graph - wiki`: **+24,0 pp** `[+10,0, +40,0]`; `wiki - flat`: **−22,0 pp** `[−36,0, −8,0]`; `agentic - flat` và `graph - flat`: **+2,0 pp** `[+0,0, +6,0]` (chứa 0 → chưa đủ bằng chứng vượt trội). **Giới hạn:** cỡ mẫu nhỏ (25 câu), chạy 1 lượt, judge cùng model với generator, giá token theo cấu hình OpenRouter trong `.env`.
 
 ## Bonus — Nhóm khó & Global Summaries (Louvain)
 
-- **Nhóm `multi_hop + cross_component + conflict` (8 câu):** `flat`, `agentic`, `graph`, `hybrid` cùng đạt **93,8%**, `wiki` **68,8%**, `closed_book` **43,8%** (không đạt mốc +15 pp cho bonus Graph).
+- **Nhóm `multi_hop + cross_component + conflict` (8 câu):** `flat`, `agentic`, `graph`, `hybrid` cùng đạt **93,8%**, `wiki` **81,2%**, `closed_book` **43,8%** (không đạt mốc +15 pp cho bonus Graph).
 - **Global Summaries ([`kb/global_rag.py`](kb/global_rag.py)):** Phân cụm Louvain tạo **45 cộng đồng** (index `MODEL_FAST`: 45 lượt gọi, **\$0,0083**). Đánh giá trên `aggregation`: `q07` đạt **1,0** (vượt `flat`/`hybrid`), `q21` đạt **0,0** (tóm tắt cộng đồng ≤ 180 từ làm mất danh sách 17 ngôn ngữ chi tiết) → **50%**.
 
 ## 8. Khuyến nghị
 
-> *"Với một bộ tài liệu SDK thật của công ty, tôi sẽ chọn **`flat` RAG với `heading_chunks` và tokenizer tách tên API làm mặc định, chỉ bật `agentic` hoặc `graph` cục bộ cho câu hỏi đa phần/tổng hợp**, vì trên corpus này `flat` đạt **96%** accuracy, độ trễ 2,45s, chỉ 1 lời gọi LLM và chi phí **\$0,0005/câu** (thấp hơn ~2,4 lần `graph` và không mất chi phí index). Compiled `wiki` rất hữu ích để rà soát mâu thuẫn tài liệu qua `_lint.md` (21 cảnh báo cú pháp), nhưng không nên thay thế chunk gốc lúc hỏi vì việc nén tóm tắt làm tụt accuracy xuống **78%**."*
+> *"Với một bộ tài liệu SDK thật của công ty, tôi sẽ chọn **`flat` RAG với `heading_chunks` và tokenizer tách tên API làm mặc định, chỉ bật `agentic` hoặc `graph` cục bộ cho câu hỏi đa phần/tổng hợp**, vì trên corpus này `flat` đạt **96%** accuracy, độ trễ 2,45s, chỉ 1 lời gọi LLM và chi phí **\$0,0005/câu** (thấp hơn ~2,4 lần `graph` và không mất chi phí index). Compiled `wiki` rất hữu ích để rà soát mâu thuẫn tài liệu qua `_lint.md` (21 cảnh báo cú pháp), nhưng không nên thay thế chunk gốc lúc hỏi vì việc nén tóm tắt làm tụt accuracy xuống **74%**."*
